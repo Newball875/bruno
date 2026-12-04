@@ -30,7 +30,7 @@ jobs:
         run: |
           git remote add upstream https://github.com/usebruno/bruno.git
           
-          if [ -n "${{ github.event.inputs.force_tag }}" ]: then
+          if [ -n "${{ github.event.inputs.force_tag }}" ]; then
             TARGET_TAG="${{ github.event.inputs.force_tag }}"
           else
             TARGET_TAG=$(gh api repos/usebruno/bruno/releases/latest --jq '.tag_name')
