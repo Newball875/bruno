@@ -100,7 +100,7 @@ jobs:
               fs.writeFileSync(p, c);
             }
           '
-          npm run dist:win --workspace=packages/bruno-electron
+          npm run dist:win --workspace=packages/bruno-electron -- --publish never
         
       - name: Publier la release
         uses: softprops/action-gh-release@v2

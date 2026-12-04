@@ -19,7 +19,7 @@ if ($InstalledTag.Trim() -eq $LatestTag) {
 }
 
 # 2. Trouver l'asset .exe
-$Asset = $Release.assets | Where-Object { $_.name -like "*.exe" } | Select-Object -First 1
+$Asset = $Release.assets | Where-Object { $_.name -like "*x64.exe" } | Select-Object -First 1
 if (-not $Asset) {
     Write-Error "Aucun fichier .exe trouvé dans la release $LatestTag."
     exit 1
