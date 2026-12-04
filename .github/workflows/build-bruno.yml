@@ -80,6 +80,9 @@ jobs:
           npm run build:graphql-docs
           npm run build:bruno-query
           npm run build:bruno-common
+          npm run build --workspace=packages/bruno-converters --if-present
+          npm run build --workspace=packages/bruno-requests --if-present
+          npm run build --workspace=packages/bruno-filestore --if-present
           npm run build:web
       
       - name: Compiler l'installateur Windows (.exe, sans signature)
