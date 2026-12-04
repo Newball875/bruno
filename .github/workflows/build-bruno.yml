@@ -1,0 +1,109 @@
+name: Sync & Build Bruno
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      force_tag:
+        description: "Force le build sur un tag précis | Laisser vide pour auto"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    outputs:
+      has_new_tag: ${{ steps.check.outputs.has_new_tag }}
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - name: Check fork
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      
+      - name: Vérifier et synchroniser le dernier tag
+        id: check
+        run: |
+          git remote add upstream https://github.com/usebruno/bruno.git
+          git fetch upstream --tags
+
+          if [ -n "${{ github.event.inputs.force_tag }}" ]; then
+            TARGET_TAG="${{ github.event.inputs.force_tag }}"
+            git push origin "refs/tags/${TARGET_TAG}" --force || true
+            echo "tag=${TARGET_TAG}" >> "$GITHUB_OUTPUT"
+            echo "has_new_tag=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          LATEST_UPSTREAM=$(git ls-remote --tags --refs --sort="v:refname" upstream 'v*' | tail -n 1 | sed 's/.*refs\/tags\///')
+          echo "Dernier tag upstream : ${LATEST_UPSTREAM}"
+
+          if gh release view "${LATEST_UPSTREAM}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "Release déjà existante pour ${LATEST_UPSTREAM}. Arrêt."
+            echo "has_new_tag=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Nouveau tag détecté : ${LATEST_UPSTREAM}"
+            git push origin "refs/tags/${LATEST_UPSTREAM}"
+            echo "tag=${LATEST_UPSTREAM}" >> "$GITHUB_OUTPUT"
+            echo "has_new_tag=true" "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build-windows:
+    needs: sync
+    if: needs.sync.outputs.has_new_tag == 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Check du fork au nouveau tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.sync.outputs.tag }}
+
+      - name: Setup NodeJS
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+
+      - name: Installer les dépendances
+        shell: bash
+        run: npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+
+      - name: Compiler les packages
+        shell: bash
+        run: |
+          npm run build:graphql-docs
+          npm run build:bruno-query
+          npm run build:bruno-common
+          npm run build:web
+      
+      - name: Compiler l'installateur Windows (.exe, sans signature)
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: |
+          node -e '
+            const fs = require("fs");
+            const p = "packages/bruno-electron/electron-builder-config.js"
+            if(fs.existsSync(p)){
+              let c = fs.readFileSync(p, "utf-8");
+              c = c.replace(/certificateFile\s*:.*,?/g, "").replace(/certificatePassword\s*:.*,?/g, "");
+              fs.writeFileSync(p, c);
+            }
+          '
+          npm run dist:win --workspace=packages/bruno-electron
+        
+      - name: Publier la release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.sync.outputs.tag }}
+          name: "Bruno ${{ needs.sync.outputs.tag }}"
+          generate_release_notes: true
+          files: |
+            packages/bruno-electron/out/*.exe
+            packages/bruno-electron/dist/*.exe
